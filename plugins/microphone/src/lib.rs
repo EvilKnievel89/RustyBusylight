@@ -1,6 +1,6 @@
 //! RustyBusylight-Modul „Mikrofon": fragt jede Sekunde die Audiositzungen aller Aufnahmegeräte ab
-//! und meldet „Im Gespräch", solange irgendein Programm aufnimmt. Das Modul nimmt selbst nichts
-//! auf und öffnet das Mikrofon nicht.
+//! und meldet „Im Gespräch", solange ein Browser aufnimmt (Meetings im Web). Andere Programme
+//! zählen nicht, siehe [`BROWSERS`]. Das Modul nimmt selbst nichts auf und öffnet das Mikrofon nicht.
 //!
 //! Abfragen statt Ereignisse: Geräte kommen und gehen, und stürzt ein Programm ab, verschwindet
 //! seine Sitzung von selbst.
@@ -26,6 +26,23 @@ use windows::Win32::System::Threading::{
 };
 
 const POLL: Duration = Duration::from_secs(1);
+
+/// Nur diese Programme zählen (Dateiname, Groß-/Kleinschreibung egal). Als App installierte
+/// Webseiten laufen unter dem Namen ihres Browsers. `msedgewebview2.exe` fehlt absichtlich: Damit
+/// zeigen Desktop-Programme wie Teams ihre Oberfläche an.
+const BROWSERS: &[&str] = &[
+    "arc.exe",
+    "brave.exe",
+    "chrome.exe",
+    "chromium.exe",
+    "firefox.exe",
+    "librewolf.exe",
+    "msedge.exe",
+    "opera.exe", // auch Opera GX
+    "vivaldi.exe",
+    "waterfox.exe",
+    "zen.exe",
+];
 
 struct Microphone {
     stop: Sender<()>,
@@ -65,10 +82,10 @@ fn run(host: &HostHandle, stop: &Receiver<()>) {
     let mut logged_failure = false;
 
     loop {
-        let user = match recording_process() {
-            Ok(user) => {
+        let browser = match recording_programs() {
+            Ok(programs) => {
                 logged_failure = false;
-                user
+                programs.into_iter().find(|name| is_browser(name))
             }
             Err(e) => {
                 if !logged_failure {
@@ -81,11 +98,11 @@ fn run(host: &HostHandle, stop: &Receiver<()>) {
             }
         };
 
-        if user.is_some() != reported {
-            reported = user.is_some();
-            if let Some(pid) = user {
+        if browser.is_some() != reported {
+            reported = browser.is_some();
+            if let Some(name) = browser {
                 // Hilft, wenn das Licht unerwartet auf „Im Gespräch" steht.
-                host.log(&format!("wird benutzt von {}", process_name(pid)));
+                host.log(&format!("wird benutzt von {name}"));
             }
             host.set_state(if reported { State::InCall } else { State::Idle });
         }
@@ -115,42 +132,44 @@ impl Com {
 
 impl Drop for Com {
     fn drop(&mut self) {
-        // SAFETY: Gegenstück zu `init`; alle COM-Objekte leben nur innerhalb von `recording_process`.
+        // SAFETY: Gegenstück zu `init`; alle COM-Objekte leben nur innerhalb von `recording_programs`.
         unsafe { CoUninitialize() };
     }
 }
 
-/// Prozess-ID eines Programms, das gerade von irgendeinem Aufnahmegerät aufnimmt.
+fn is_browser(program: &str) -> bool {
+    BROWSERS.iter().any(|browser| browser.eq_ignore_ascii_case(program))
+}
+
+/// Dateinamen aller Programme, die gerade von irgendeinem Aufnahmegerät aufnehmen.
 /// Setzt initialisiertes COM voraus.
-fn recording_process() -> WinResult<Option<u32>> {
+fn recording_programs() -> WinResult<Vec<String>> {
+    let mut programs = Vec::new();
     // SAFETY: Gewöhnliche COM-Aufrufe auf gültigen, von `windows` verwalteten Schnittstellen.
     unsafe {
         let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
         let devices = enumerator.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
         for index in 0..devices.GetCount()? {
             // Ein einzelnes Gerät, das gerade verschwindet, soll die Abfrage nicht scheitern lassen.
-            let user = devices.Item(index).and_then(|device| recording_process_on(&device));
-            if let Ok(Some(pid)) = user {
-                return Ok(Some(pid));
-            }
+            let _ = devices.Item(index).and_then(|device| add_recording_programs(&device, &mut programs));
         }
     }
-    Ok(None)
+    Ok(programs)
 }
 
 /// # Safety
 /// COM muss auf diesem Thread initialisiert sein.
-unsafe fn recording_process_on(device: &IMMDevice) -> WinResult<Option<u32>> {
+unsafe fn add_recording_programs(device: &IMMDevice, programs: &mut Vec<String>) -> WinResult<()> {
     let sessions = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)?.GetSessionEnumerator()?;
     for index in 0..sessions.GetCount()? {
         let Ok(session) = sessions.GetSession(index) else { continue };
         // „Active" heißt: Es läuft ein Aufnahmestrom. Nur geöffnet oder angehalten zählt nicht.
         if session.GetState() == Ok(AudioSessionStateActive) {
             let pid = session.cast::<IAudioSessionControl2>().and_then(|s| s.GetProcessId());
-            return Ok(Some(pid.unwrap_or(0)));
+            programs.push(process_name(pid.unwrap_or(0)));
         }
     }
-    Ok(None)
+    Ok(())
 }
 
 /// Dateiname des Programms, ersatzweise die Prozess-ID.
@@ -184,13 +203,23 @@ mod tests {
         assert_eq!(process_name(0), "Prozess 0");
     }
 
+    #[test]
+    fn nur_browser_zaehlen() {
+        assert!(is_browser("chrome.exe") && is_browser("MSEDGE.EXE") && is_browser("firefox.exe"));
+        for other in ["ms-teams.exe", "msedgewebview2.exe", "Discord.exe", "chrome", "Prozess 0"] {
+            assert!(!is_browser(other), "{other}");
+        }
+    }
+
     /// Öffnet kurz das Standardmikrofon (die Aufnahme wird verworfen). Braucht ein Mikrofon, das
     /// gerade niemand benutzt: `cargo test -p rustybusylight-microphone -- --ignored`
     #[test]
     #[ignore = "braucht ein Mikrofon"]
     fn erkennt_laufende_aufnahme() {
         let _com = Com::init().unwrap();
-        assert_eq!(recording_process().unwrap(), None, "das Mikrofon ist schon in Benutzung");
+        let nobody: [String; 0] = [];
+        let own = process_name(std::process::id());
+        assert_eq!(recording_programs().unwrap(), nobody, "das Mikrofon ist schon in Benutzung");
         // SAFETY: Gewöhnliche COM-Aufrufe; `format` stammt von GetMixFormat und wird einmal freigegeben.
         unsafe {
             let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).unwrap();
@@ -200,13 +229,13 @@ mod tests {
             client.Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 10_000_000, 0, format, None).unwrap();
             CoTaskMemFree(Some(format.cast()));
 
-            assert_eq!(recording_process().unwrap(), None, "nur geöffnet");
+            assert_eq!(recording_programs().unwrap(), nobody, "nur geöffnet");
             client.Start().unwrap();
             thread::sleep(Duration::from_millis(300));
-            assert_eq!(recording_process().unwrap(), Some(std::process::id()));
+            assert_eq!(recording_programs().unwrap(), [own]);
             client.Stop().unwrap();
             thread::sleep(Duration::from_millis(300));
-            assert_eq!(recording_process().unwrap(), None, "angehalten");
+            assert_eq!(recording_programs().unwrap(), nobody, "angehalten");
         }
     }
 }
