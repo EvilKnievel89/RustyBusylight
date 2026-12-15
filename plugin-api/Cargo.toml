@@ -1,0 +1,7 @@
+[package]
+name = "rustybusylight-plugin-api"
+version = "0.1.0"
+edition = "2021"
+description = "Schnittstelle zwischen dem RustyBusylight-Hauptprogramm und seinen Modul-DLLs"
+
+[dependencies]

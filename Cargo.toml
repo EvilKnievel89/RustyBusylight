@@ -1,0 +1,21 @@
+[workspace]
+members = [".", "plugin-api", "plugins/logtail", "plugins/teams", "plugins/micollab", "plugins/media", "plugins/pipe"]
+
+[package]
+name = "rustybusylight"
+version = "0.1.0"
+edition = "2021"
+default-run = "rustybusylight-tray"
+description = "Direkte HID-Ansteuerung eines Kuando Busylight (Omega/Alpha) oder EPOS UI 20 BL ohne Hersteller-Software"
+
+[dependencies]
+# "windows-native": reines Rust-Backend unter Windows (kein C-Compiler für den Build nötig).
+hidapi = { version = "2.6.7", features = ["windows-native"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+
+[target."cfg(windows)".dependencies]
+rustybusylight-plugin-api = { path = "plugin-api" }
+libloading = "0.9"
+tray-icon = "0.27.0"
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_RemoteDesktop", "Win32_Security"] }

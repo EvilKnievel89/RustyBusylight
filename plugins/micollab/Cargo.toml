@@ -1,0 +1,12 @@
+[package]
+name = "rustybusylight-micollab"
+version = "0.1.0"
+edition = "2021"
+description = "RustyBusylight-Modul: erkennt Anrufe des Mitel-MiCollab-Clients"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rustybusylight-logtail = { path = "../logtail" }
+rustybusylight-plugin-api = { path = "../../plugin-api" }
