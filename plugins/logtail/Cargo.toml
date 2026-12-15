@@ -2,4 +2,5 @@
 name = "rustybusylight-logtail"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 description = "Gemeinsamer Baustein der RustyBusylight-Module: verfolgt die neueste Logdatei eines Ordners live"

@@ -5,6 +5,7 @@ members = [".", "plugin-api", "plugins/logtail", "plugins/teams", "plugins/micol
 name = "rustybusylight"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 default-run = "rustybusylight-tray"
 description = "Direkte HID-Ansteuerung eines Kuando Busylight (Omega/Alpha) oder EPOS UI 20 BL ohne Hersteller-Software"
 
