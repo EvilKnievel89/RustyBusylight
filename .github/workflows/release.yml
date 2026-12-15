@@ -1,0 +1,55 @@
+name: Release
+
+# Baut die Programme und veröffentlicht sie als GitHub-Release, sobald ein Versions-Tag gepusht
+# wird (das macht release.ps1 --push). Ein Tag mit Zusatz, z. B. v1.2.3-pre.1, ergibt eine
+# Vorabversion. Das Tray-Programm sucht in diesen Releases nach Updates.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check that the tag is the version of the program
+        run: |
+          $version = "$env:GITHUB_REF_NAME" -replace '^v', ''
+          $manifest = Get-Content Cargo.toml -Raw
+          if ($manifest -notmatch "(?m)^version = `"$([regex]::Escape($version))`"") {
+            throw "Tag $env:GITHUB_REF_NAME does not match the version in Cargo.toml"
+          }
+
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Build
+        run: ./build.ps1
+
+      # Der Updater erwartet genau diese Endung und die Module im Ordner "plugins".
+      - name: Pack
+        run: |
+          $name = "RustyBusylight-$env:GITHUB_REF_NAME-windows-x64"
+          Copy-Item README.md, LICENSE dist
+          Rename-Item dist $name
+          Compress-Archive -Path $name -DestinationPath "$name.zip"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $options = @('--title', "RustyBusylight $env:GITHUB_REF_NAME", '--generate-notes', '--verify-tag')
+          if ($env:GITHUB_REF_NAME -like '*-*') { $options += '--prerelease' }
+          gh release create $env:GITHUB_REF_NAME "RustyBusylight-$env:GITHUB_REF_NAME-windows-x64.zip" @options

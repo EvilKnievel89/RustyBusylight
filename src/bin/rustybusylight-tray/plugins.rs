@@ -6,12 +6,11 @@ use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use libloading::Library;
 use rustybusylight::{Mode, Notifier};
 use rustybusylight_plugin_api::{Host, ABI_VERSION};
-use libloading::Library;
 
-type LogFn = Arc<dyn Fn(&str) + Send + Sync>;
-type WakeFn = Arc<dyn Fn() + Send + Sync>;
+use crate::tray::{LogFn, WakeFn};
 
 /// Der Ordner, aus dem Module geladen werden: `plugins` neben der EXE.
 pub fn plugin_dir() -> Option<PathBuf> {

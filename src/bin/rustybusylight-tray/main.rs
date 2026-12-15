@@ -15,6 +15,8 @@ mod session;
 mod settings;
 #[cfg(windows)]
 mod tray;
+#[cfg(windows)]
+mod update;
 
 #[cfg(windows)]
 fn main() {

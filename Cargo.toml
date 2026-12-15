@@ -20,3 +20,6 @@ rustybusylight-plugin-api = { path = "plugin-api" }
 libloading = "0.9"
 tray-icon = "0.27.0"
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_RemoteDesktop", "Win32_Security"] }
+ureq = { version = "3.6.0", default-features = false, features = ["native-tls"] }
+sha2 = "0.11.3"
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }

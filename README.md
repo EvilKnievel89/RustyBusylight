@@ -54,15 +54,11 @@ Die Module für Teams und MiCollab lesen nur. Ändert der Hersteller sein Logfor
 Erkennung ausfallen. Liegen die Logs an einem anderen Ort, hilft die Umgebungsvariable
 `RUSTYBUSYLIGHT_TEAMS_LOG_DIR` bzw. `RUSTYBUSYLIGHT_MICOLLAB_LOG_DIR`.
 
-## Bauen und starten
+## Installieren
 
-Nötig ist eine aktuelle Rust-Toolchain für Windows (MSVC).
-
-```powershell
-.\build.ps1
-```
-
-Danach liegt in `dist` alles, was zum Betrieb nötig ist:
+Das Archiv `RustyBusylight-<Version>-windows-x64.zip` aus dem neuesten
+[Release](https://github.com/EvilKnievel89/RustyBusylight/releases) in einen eigenen Ordner
+entpacken und `rustybusylight-tray.exe` starten. Es enthält:
 
 | Datei | Zweck |
 |---|---|
@@ -73,8 +69,13 @@ Danach liegt in `dist` alles, was zum Betrieb nötig ist:
 Soll das Programm mit Windows starten, genügt eine Verknüpfung zu `rustybusylight-tray.exe` im
 Autostart-Ordner (`Win+R`, dann `shell:startup`).
 
+„Nach Updates suchen“ im Menü fragt bei GitHub nach einer neueren Version, ersetzt auf Wunsch
+Programm und Module und startet neu; läuft gerade ein Anruf, erst danach. Von selbst sucht das
+Programm nicht. Der Ordner muss dafür beschreibbar sein, liegt also besser nicht unter
+`C:\Programme`.
+
 Einstellungen (`settings.json`) und Log (`rustybusylight.log`) liegen unter
-`%APPDATA%\RustyBusylight`. Die Tests laufen mit `cargo test --workspace` und brauchen kein Gerät.
+`%APPDATA%\RustyBusylight`.
 
 ## Kommandozeile
 
@@ -126,6 +127,26 @@ Crate [`plugin-api`](plugin-api/src/lib.rs) die FFI-Arbeit ab; ein Beispiel steh
 
 Module laufen im Prozess des Programms und mit dessen Rechten. Lege nur DLLs in den Ordner, denen
 du vertraust.
+
+## Bauen
+
+Nötig ist eine aktuelle Rust-Toolchain für Windows (MSVC).
+
+```powershell
+.\build.ps1               # baut alles nach dist
+cargo test --workspace    # braucht kein Gerät
+```
+
+Selbst gebaute Programme suchen nicht nach Updates.
+
+`release.ps1` erhöht die Version, baut, committet und legt den Tag an. Mit `--push` geht beides zu
+GitHub; dort baut der Workflow [`release.yml`](.github/workflows/release.yml) das Release.
+
+```powershell
+.\release.ps1 --push          # fragt nach der Version
+.\release.ps1 0.2.0 --push    # ohne Rückfrage
+.\release.ps1 -Pre --push     # Vorabversion
+```
 
 ## Dank
 

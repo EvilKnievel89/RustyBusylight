@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -7,20 +7,20 @@ use std::time::{Duration, Instant};
 use rustybusylight::{palette, ringtone, Busylight, Config, Effect, Mode, Model, Notifier, Rgb};
 use tray_icon::menu::{CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
-use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE};
 use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentThreadId};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetMessageW, KillTimer, MessageBoxW, PostThreadMessageW, SetTimer, TranslateMessage,
-    MB_ICONERROR,
-    MB_ICONINFORMATION, MB_OK, WM_APP,
+    MB_ICONERROR, MB_ICONINFORMATION, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, WM_APP,
 };
 
 use crate::logfile::{app_dir, LogFile};
 use crate::plugins::{self, Plugin};
 use crate::session::{self, Away};
 use crate::settings::{self, Settings};
+use crate::update::{self, Updater};
 
-const APP_NAME: &str = "RustyBusylight";
+pub const APP_NAME: &str = "RustyBusylight";
 
 /// So oft wacht die Nachrichtenschleife mindestens auf (Gerät an-/abgesteckt? Klingeln zu lang?).
 const TICK_MS: u32 = 1000;
@@ -32,7 +32,9 @@ const MAX_RING: Duration = Duration::from_secs(120);
 /// So oft wird geprüft, ob die Sitzung gesperrt ist oder über Remotedesktop läuft.
 const AWAY_CHECK: Duration = Duration::from_millis(900);
 
-type LogFn = Arc<dyn Fn(&str) + Send + Sync>;
+pub type LogFn = Arc<dyn Fn(&str) + Send + Sync>;
+/// Weckt die Nachrichtenschleife des UI-Threads.
+pub type WakeFn = Arc<dyn Fn() + Send + Sync>;
 
 /// Was ein Klick auf einen Menüeintrag auslöst.
 #[derive(Clone, Copy)]
@@ -54,14 +56,23 @@ enum Action {
     TogglePlugin(usize),
     OpenPluginFolder,
     OpenLogFolder,
+    Update,
     Quit,
 }
 
+/// Wie es nach einem Durchlauf der Nachrichtenschleife weitergeht.
+enum Next {
+    Continue,
+    Quit,
+    /// Beenden und das (aktualisierte) Programm neu starten.
+    Restart(PathBuf),
+}
+
 pub fn run() {
-    if !acquire_single_instance() {
+    let Some(instance) = acquire_single_instance() else {
         message_box(&format!("{APP_NAME} läuft bereits (siehe Infobereich)."), MB_ICONINFORMATION);
         return;
-    }
+    };
 
     let logfile = LogFile::open();
     let log: LogFn = Arc::new(move |msg: &str| logfile.log(msg));
@@ -81,7 +92,7 @@ pub fn run() {
     // Nachrichtenschleife, damit Icon und Menü sofort nachziehen.
     // SAFETY: GetCurrentThreadId hat keine Vorbedingungen.
     let ui_thread = unsafe { GetCurrentThreadId() };
-    let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+    let wake: WakeFn = Arc::new(move || {
         // SAFETY: PostThreadMessageW ist threadsicher; ein Fehlschlag (Schleife schon beendet)
         // ist unkritisch, der Timer weckt ohnehin regelmäßig.
         unsafe { PostThreadMessageW(ui_thread, WM_APP, 0, 0) };
@@ -99,7 +110,8 @@ pub fn run() {
         }
     }
 
-    let mut app = match App::new(notifier, loaded, settings, Arc::clone(&log)) {
+    let updater = Updater::new(Arc::clone(&log), wake);
+    let mut app = match App::new(notifier, loaded, updater, settings, Arc::clone(&log)) {
         Ok(app) => app,
         Err(e) => {
             log(&format!("FEHLER: Tray-Icon konnte nicht angelegt werden ({e})."));
@@ -110,8 +122,11 @@ pub fn run() {
 
     // Jetzt steht alles: Einstellungen geladen, Module gestartet, Sitzung geprüft.
     app.notifier.play_start_test();
+    // Erst hier: Nach einem Update ist das alte Programm nun wirklich beendet und löschbar.
+    update::clean_up();
 
     // Nachrichtenschleife des UI-Threads: Tray-Icon und Menü leben von ihr.
+    let mut restart = None;
     // SAFETY: Standard-Win32-Nachrichtenschleife; `msg` ist eine gültige, von GetMessageW gefüllte MSG.
     unsafe {
         SetTimer(null_mut(), 0, TICK_MS, None);
@@ -119,20 +134,36 @@ pub fn run() {
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
-            if app.process_events() {
-                break;
+            match app.process_events() {
+                Next::Continue => {}
+                Next::Quit => break,
+                Next::Restart(program) => {
+                    restart = Some(program);
+                    break;
+                }
             }
         }
     }
 
     drop(app); // Module stoppen, Tray-Icon weg, Licht und Ton aus
     log(&format!("{APP_NAME} beendet."));
+
+    if let Some(program) = restart {
+        // Die Sperre zuerst freigeben, sonst hält sich das neue Programm für den zweiten Start.
+        // SAFETY: `instance` ist das offene Handle aus `acquire_single_instance`, danach unbenutzt.
+        unsafe { CloseHandle(instance) };
+        if let Err(e) = std::process::Command::new(&program).spawn() {
+            log(&format!("Neustart nach dem Update fehlgeschlagen ({e})."));
+            message_box(&format!("{APP_NAME} konnte nach dem Update nicht neu gestartet werden:\n{e}"), MB_ICONERROR);
+        }
+    }
 }
 
 struct App {
     // Reihenfolge = Reihenfolge beim Aufräumen: zuerst die Module stoppen (sie halten den
     // Notifier), dann das Icon, zuletzt der Notifier (Licht aus).
     plugins: Vec<Plugin>,
+    updater: Updater,
     tray: TrayIcon,
     notifier: Arc<Notifier>,
     disabled_plugins: Vec<String>,
@@ -154,6 +185,7 @@ impl App {
     fn new(
         notifier: Arc<Notifier>,
         plugins: Vec<Plugin>,
+        updater: Updater,
         settings: Settings,
         log: LogFn,
     ) -> tray_icon::Result<Self> {
@@ -171,7 +203,7 @@ impl App {
             off_when_remote: settings.off_when_remote,
             away,
         };
-        let built = build_menu(&notifier, &plugins, view);
+        let built = build_menu(&notifier, &plugins, &updater, view);
         let tray = TrayIconBuilder::new()
             .with_menu(Box::new(built.menu))
             .with_tooltip(tooltip(&notifier, away))
@@ -181,6 +213,7 @@ impl App {
         blink.show(&tray, notifier.display_effect(), &log);
         Ok(Self {
             plugins,
+            updater,
             tray,
             notifier,
             disabled_plugins: settings.disabled_plugins,
@@ -197,22 +230,30 @@ impl App {
     }
 
     /// Verarbeitet anstehende Menü-Klicks und hält Menü, Icon und Statuszeile aktuell.
-    /// Liefert `true`, wenn das Programm beendet werden soll.
-    fn process_events(&mut self) -> bool {
+    fn process_events(&mut self) -> Next {
         // Die Klicks werden hier – nach DispatchMessageW – abgearbeitet und nicht in einem
         // Event-Handler, weil das Menü dabei neu aufgebaut wird; das darf nicht passieren,
         // während die Menü-Bibliothek noch mitten in der Klick-Verarbeitung steckt.
-        let mut dirty = false;
+        let mut dirty = self.updater.poll();
+        let mut restart_now = false;
         while let Ok(event) = MenuEvent::receiver().try_recv() {
             let Some(action) = self.actions.get(event.id()).copied() else { continue };
-            if matches!(action, Action::Quit) {
-                return true;
+            match action {
+                Action::Quit => return Next::Quit,
+                Action::Update if self.updater.installed().is_some() => restart_now = true,
+                _ => self.perform(action),
             }
-            self.perform(action);
             dirty = true;
         }
 
         self.notifier.expire_stale_rings(MAX_RING);
+        // Nach einem Update neu starten – aber nicht mitten in einem Anruf, außer auf Wunsch.
+        if let Some(program) = self.updater.installed() {
+            if restart_now || !matches!(self.notifier.mode(), Mode::Ring | Mode::Call) {
+                return Next::Restart(program.to_path_buf());
+            }
+        }
+
         if dirty || self.away_checked.elapsed() >= AWAY_CHECK {
             self.check_away();
         }
@@ -229,7 +270,7 @@ impl App {
 
         // Läuft ein Blinken, weckt dessen Timer die Schleife: nächstes Bild fällig?
         self.blink.advance(&self.tray, &self.log);
-        false
+        Next::Continue
     }
 
     /// Gleicht die Unterdrückung des Lichts mit dem Zustand der Sitzung ab.
@@ -292,12 +333,17 @@ impl App {
                 }
             }
             Action::OpenLogFolder => self.open_folder(&app_dir()),
+            Action::Update => self.updater.start(),
             Action::Quit => {}
         }
 
         let transient = matches!(
             action,
-            Action::SetMode(_) | Action::TestTone | Action::OpenPluginFolder | Action::OpenLogFolder
+            Action::SetMode(_)
+                | Action::TestTone
+                | Action::OpenPluginFolder
+                | Action::OpenLogFolder
+                | Action::Update
         );
         if !transient {
             let settings = Settings {
@@ -318,7 +364,7 @@ impl App {
 
     /// Baut Menü, Icon und Tooltip aus dem aktuellen Zustand neu auf – so stimmen alle Häkchen.
     fn refresh(&mut self) {
-        let built = build_menu(&self.notifier, &self.plugins, self.view());
+        let built = build_menu(&self.notifier, &self.plugins, &self.updater, self.view());
         self.tray.set_menu(Some(Box::new(built.menu)));
         self.actions = built.actions;
         self.blink.show(&self.tray, self.notifier.display_effect(), &self.log);
@@ -397,7 +443,7 @@ struct View {
     away: Option<Away>,
 }
 
-fn build_menu(notifier: &Notifier, plugins: &[Plugin], view: View) -> BuiltMenu {
+fn build_menu(notifier: &Notifier, plugins: &[Plugin], updater: &Updater, view: View) -> BuiltMenu {
     let cfg = notifier.config();
     let mut items = Items::default();
     let menu = Menu::new();
@@ -430,6 +476,12 @@ fn build_menu(notifier: &Notifier, plugins: &[Plugin], view: View) -> BuiltMenu 
     menu.add(&build_ringtone_menu(&mut items, &cfg, view.model.unwrap_or(Model::Kuando)));
     menu.separator();
 
+    let (text, clickable) = updater.menu_entry();
+    if clickable {
+        items.button(&menu, &text, Action::Update);
+    } else {
+        menu.add(&MenuItem::new(text, false, None));
+    }
     items.button(&menu, "Log-Ordner öffnen", Action::OpenLogFolder);
     menu.separator();
     items.button(&menu, "Beenden", Action::Quit);
@@ -678,20 +730,20 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 /// Verhindert einen zweiten Start: Zwei Instanzen würden sich am Gerät gegenseitig überschreiben.
-/// Der Mutex bleibt bis zum Prozessende gehalten.
-fn acquire_single_instance() -> bool {
+/// Die Sperre hält, bis das gelieferte Handle geschlossen wird oder der Prozess endet; `None`,
+/// wenn schon eine Instanz läuft.
+fn acquire_single_instance() -> Option<HANDLE> {
     let name = wide("Local\\RustyBusylight.Tray");
     // SAFETY: `name` ist ein gültiger, nullterminierter UTF-16-String, der den Aufruf überlebt.
     unsafe {
         let handle = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
-        !handle.is_null() && GetLastError() != ERROR_ALREADY_EXISTS
+        (!handle.is_null() && GetLastError() != ERROR_ALREADY_EXISTS).then_some(handle)
     }
 }
 
-fn message_box(text: &str, icon: u32) {
+/// Zeigt ein Meldungsfenster und liefert den gedrückten Knopf (ohne weitere Angabe nur „OK").
+pub fn message_box(text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     let (text, title) = (wide(text), wide(APP_NAME));
     // SAFETY: Beide Zeiger verweisen auf gültige, nullterminierte UTF-16-Strings.
-    unsafe {
-        MessageBoxW(null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | icon);
-    }
+    unsafe { MessageBoxW(null_mut(), text.as_ptr(), title.as_ptr(), style) }
 }
