@@ -1,0 +1,2 @@
+# Überall LF, unabhängig von core.autocrlf (Git für Windows würde sonst in CRLF umwandeln).
+* text=auto eol=lf
