@@ -61,6 +61,7 @@ $manifests = @(
     'plugins/logtail/Cargo.toml',
     'plugins/media/Cargo.toml',
     'plugins/micollab/Cargo.toml',
+    'plugins/microphone/Cargo.toml',
     'plugins/pipe/Cargo.toml',
     'plugins/teams/Cargo.toml'
 )

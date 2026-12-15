@@ -48,7 +48,13 @@ lässt sich im Menü einzeln abschalten.
 | Teams | Anrufe und Meetings im neuen Teams-Client | liest dessen Logdatei mit |
 | MiCollab | Anrufe im Mitel-MiCollab-Client | liest dessen Logdatei mit |
 | Medien | laufende Wiedergabe (Browser, Spotify, Mediaplayer …) | fragt die Windows-Mediensteuerung ab |
+| Mikrofon | irgendein Programm nimmt auf, gilt als „Im Gespräch“ | fragt die Windows-Audiositzungen ab |
 | Externe Programme | Zustände, die andere Programme selbst melden | Named Pipe, siehe unten |
+
+Das Modul „Mikrofon“ erkennt so auch Gespräche in Programmen ohne eigenes Modul (Zoom, Discord,
+Browser …), aber ebenso Diktate und Sprachaufnahmen. Es nimmt selbst nichts auf. Welches Programm
+das Mikrofon benutzt, steht im Log. Hält eines das Mikrofon dauernd offen, bleibt das Licht auf
+„Im Gespräch“ und zeigt auch eingehende Anrufe nicht an; dann das Modul abschalten.
 
 Die Module für Teams und MiCollab lesen nur. Ändert der Hersteller sein Logformat, kann die
 Erkennung ausfallen. Liegen die Logs an einem anderen Ort, hilft die Umgebungsvariable

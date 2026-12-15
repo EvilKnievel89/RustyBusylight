@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "plugin-api", "plugins/logtail", "plugins/teams", "plugins/micollab", "plugins/media", "plugins/pipe"]
+members = [".", "plugin-api", "plugins/logtail", "plugins/teams", "plugins/micollab", "plugins/media", "plugins/microphone", "plugins/pipe"]
 
 [package]
 name = "rustybusylight"

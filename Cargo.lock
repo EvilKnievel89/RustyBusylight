@@ -1133,6 +1133,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustybusylight-microphone"
+version = "0.1.2"
+dependencies = [
+ "rustybusylight-plugin-api",
+ "windows",
+]
+
+[[package]]
 name = "rustybusylight-pipe"
 version = "0.1.2"
 dependencies = [
