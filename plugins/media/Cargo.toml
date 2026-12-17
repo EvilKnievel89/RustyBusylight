@@ -3,7 +3,7 @@ name = "rustybusylight-media"
 version = "0.1.4"
 edition = "2021"
 license = "MIT"
-description = "RustyBusylight-Modul: erkennt laufende Medienwiedergabe (Windows-Mediensteuerung)"
+description = "RustyBusylight-Modul: erkennt laufende Medienwiedergabe und pausiert sie bei Anrufen (Windows-Mediensteuerung)"
 
 [lib]
 crate-type = ["cdylib"]
@@ -13,3 +13,6 @@ rustybusylight-plugin-api = { path = "../../plugin-api" }
 
 [target."cfg(windows)".dependencies]
 windows = { version = "0.101.0", features = ["Media_Control", "Foundation_Collections"] }
+
+[target."cfg(windows)".dev-dependencies]
+windows = { version = "0.101.0", features = ["Foundation", "Media_Core", "Media_Playback"] }

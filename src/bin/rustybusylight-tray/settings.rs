@@ -19,11 +19,19 @@ pub struct Settings {
     pub off_when_locked: bool,
     /// Licht und Ton aus, solange die Sitzung über Remotedesktop bedient wird.
     pub off_when_remote: bool,
+    /// Laufende Medienwiedergabe pausieren, solange es klingelt oder ein Gespräch läuft.
+    pub pause_media_on_call: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { config: Config::default(), disabled_plugins: Vec::new(), off_when_locked: true, off_when_remote: true }
+        Self {
+            config: Config::default(),
+            disabled_plugins: Vec::new(),
+            off_when_locked: true,
+            off_when_remote: true,
+            pause_media_on_call: false,
+        }
     }
 }
 
@@ -46,6 +54,7 @@ struct Stored {
     disabled_plugins: Vec<String>,
     busylight_off_when_locked: bool,
     busylight_off_when_remote: bool,
+    media_pause_on_call_enabled: bool,
 }
 
 impl Default for Stored {
@@ -74,6 +83,7 @@ impl From<&Settings> for Stored {
             disabled_plugins: settings.disabled_plugins.clone(),
             busylight_off_when_locked: settings.off_when_locked,
             busylight_off_when_remote: settings.off_when_remote,
+            media_pause_on_call_enabled: settings.pause_media_on_call,
         }
     }
 }
@@ -103,6 +113,7 @@ impl Stored {
             disabled_plugins: self.disabled_plugins,
             off_when_locked: self.busylight_off_when_locked,
             off_when_remote: self.busylight_off_when_remote,
+            pause_media_on_call: self.media_pause_on_call_enabled,
         }
     }
 }
@@ -172,5 +183,14 @@ mod tests {
         let settings = serde_json::from_str::<Stored>(&rename_plugin_files(old)).unwrap().into_settings();
         assert_eq!(settings.disabled_plugins, ["rustybusylight_micollab.dll"]);
         assert_eq!(settings.config.idle_color.to_string(), "#0000FF");
+        assert!(!settings.pause_media_on_call, "fremde Wiedergabe nur auf Wunsch anfassen");
+    }
+
+    #[test]
+    fn medienpause_wird_gespeichert() {
+        let settings = Settings { pause_media_on_call: true, ..Settings::default() };
+        let json = serde_json::to_string(&Stored::from(&settings)).unwrap();
+        assert!(json.contains(r#""MediaPauseOnCallEnabled":true"#), "{json}");
+        assert!(serde_json::from_str::<Stored>(&json).unwrap().into_settings().pause_media_on_call);
     }
 }

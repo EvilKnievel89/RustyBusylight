@@ -35,6 +35,10 @@ pub struct Plugin {
     running: bool,
     start: unsafe extern "C" fn(*const Host) -> i32,
     stop: unsafe extern "C" fn(),
+    /// Freiwilliger Export: hält die Medienwiedergabe an (≠ 0) bzw. setzt sie fort (0).
+    pause_media: Option<unsafe extern "C" fn(u32)>,
+    /// Was dem laufenden Modul zuletzt über `pause_media` gesagt wurde.
+    media_paused: bool,
     // Die folgenden Boxen haben feste Adressen, auf die das Modul bis zum Stop zeigt.
     host: Box<Host>,
     context: Box<Context>,
@@ -47,6 +51,22 @@ pub struct Plugin {
 impl Plugin {
     pub fn is_running(&self) -> bool {
         self.running
+    }
+
+    /// Läuft das Modul, und kann es die Medienwiedergabe anhalten?
+    pub fn can_pause_media(&self) -> bool {
+        self.running && self.pause_media.is_some()
+    }
+
+    /// Lässt das Modul die Medienwiedergabe anhalten bzw. fortsetzen. Ohne Wirkung, wenn sich
+    /// nichts ändert, das Modul nicht läuft oder es das nicht kann.
+    pub fn set_media_paused(&mut self, paused: bool) {
+        let Some(pause_media) = self.pause_media else { return };
+        if self.running && self.media_paused != paused {
+            self.media_paused = paused;
+            // SAFETY: Signatur laut Schnittstelle; das Modul läuft.
+            unsafe { pause_media(u32::from(paused)) };
+        }
     }
 
     /// Startet das Modul. Liefert `false`, wenn es den Start ablehnt.
@@ -75,6 +95,7 @@ impl Plugin {
         // SAFETY: Das Modul wurde über denselben Export-Satz gestartet.
         unsafe { (self.stop)() };
         self.running = false;
+        self.media_paused = false; // das Modul hat beim Stoppen selbst alles fortgesetzt
         self.context.notifier.set_source(&self.name, Mode::Idle);
         (self.context.log)(&format!("Modul {} gestoppt.", self.name));
     }
@@ -143,6 +164,8 @@ fn load(
         let start =
             *library.get::<unsafe extern "C" fn(*const Host) -> i32>(b"rustybusylight_plugin_start\0").map_err(symbol_error)?;
         let stop = *library.get::<unsafe extern "C" fn()>(b"rustybusylight_plugin_stop\0").map_err(symbol_error)?;
+        let pause_media =
+            library.get::<unsafe extern "C" fn(u32)>(b"rustybusylight_plugin_pause_media\0").ok().map(|symbol| *symbol);
 
         let name_ptr = name_fn();
         let name = if name_ptr.is_null() { String::new() } else { CStr::from_ptr(name_ptr).to_string_lossy().trim().to_string() };
@@ -171,6 +194,8 @@ fn load(
             running: false,
             start,
             stop,
+            pause_media,
+            media_paused: false,
             host,
             context,
             _data_dir: data_dir,

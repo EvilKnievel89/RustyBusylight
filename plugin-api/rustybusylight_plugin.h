@@ -2,7 +2,7 @@
  * Schnittstelle fuer RustyBusylight-Module (ABI-Version 1).
  *
  * Ein Modul ist eine DLL im Ordner "plugins" neben rustybusylight-tray.exe. Sie exportiert die vier
- * Funktionen am Ende dieser Datei und meldet dem Hauptprogramm ueber host->set_state ihren
+ * Pflicht-Funktionen am Ende dieser Datei und meldet dem Hauptprogramm ueber host->set_state ihren
  * Zustand. Das Hauptprogramm zeigt den hoechstrangigen Zustand aller Module:
  * IN_CALL > RINGING > MEDIA > IDLE.
  */
@@ -51,6 +51,15 @@ __declspec(dllexport) int32_t rustybusylight_plugin_start(const RustyBusylightHo
  * darf host nicht mehr benutzt werden.
  */
 __declspec(dllexport) void rustybusylight_plugin_stop(void);
+
+/*
+ * FREIWILLIG - nur fuer Module, die die Medienwiedergabe anhalten koennen. Ist der Export vorhanden,
+ * zeigt das Hauptprogramm den Schalter "Medien bei Anruf pausieren". pause != 0: es klingelt oder ein
+ * Gespraech laeuft, laufende Wiedergabe pausieren; pause == 0: selbst pausierte Wiedergabe
+ * fortsetzen. Wird nur bei laufendem Modul und nur bei einem Wechsel aufgerufen (nach dem Start gilt
+ * 0) und muss sofort zurueckkehren. Beim Stop setzt das Modul von sich aus alles fort.
+ */
+__declspec(dllexport) void rustybusylight_plugin_pause_media(uint32_t pause);
 
 #ifdef __cplusplus
 }

@@ -42,6 +42,7 @@ enum Action {
     ToggleEnabled,
     ToggleOffWhenLocked,
     ToggleOffWhenRemote,
+    TogglePauseMedia,
     SetMode(Mode),
     ToggleBlink(Mode),
     TogglePolice,
@@ -169,6 +170,7 @@ struct App {
     disabled_plugins: Vec<String>,
     off_when_locked: bool,
     off_when_remote: bool,
+    pause_media_on_call: bool,
     /// Warum das Licht gerade unterdrückt ist (gesperrt, Remotedesktop) – oder eben nicht.
     away: Option<Away>,
     away_checked: Instant,
@@ -201,6 +203,7 @@ impl App {
             model,
             off_when_locked: settings.off_when_locked,
             off_when_remote: settings.off_when_remote,
+            pause_media_on_call: settings.pause_media_on_call,
             away,
         };
         let built = build_menu(&notifier, &plugins, &updater, view);
@@ -219,6 +222,7 @@ impl App {
             disabled_plugins: settings.disabled_plugins,
             off_when_locked: settings.off_when_locked,
             off_when_remote: settings.off_when_remote,
+            pause_media_on_call: settings.pause_media_on_call,
             away,
             away_checked: Instant::now(),
             actions: built.actions,
@@ -252,6 +256,12 @@ impl App {
             if restart_now || !matches!(self.notifier.mode(), Mode::Ring | Mode::Call) {
                 return Next::Restart(program.to_path_buf());
             }
+        }
+
+        // Deckt alles ab: Anruf beginnt/endet, Schalter umgelegt, Modul mitten im Anruf gestartet.
+        let pause = self.pause_media_on_call && matches!(self.notifier.mode(), Mode::Ring | Mode::Call);
+        for plugin in &mut self.plugins {
+            plugin.set_media_paused(pause);
         }
 
         if dirty || self.away_checked.elapsed() >= AWAY_CHECK {
@@ -291,6 +301,7 @@ impl App {
             Action::ToggleEnabled => n.update(|c| c.enabled = !c.enabled),
             Action::ToggleOffWhenLocked => self.off_when_locked = !self.off_when_locked,
             Action::ToggleOffWhenRemote => self.off_when_remote = !self.off_when_remote,
+            Action::TogglePauseMedia => self.pause_media_on_call = !self.pause_media_on_call,
             Action::SetMode(mode) => n.set_mode(mode),
             Action::ToggleBlink(mode) => n.update(|c| c.set_blink(mode, !c.blink(mode))),
             Action::TogglePolice => n.update(|c| c.ring_police = !c.ring_police),
@@ -351,6 +362,7 @@ impl App {
                 disabled_plugins: self.disabled_plugins.clone(),
                 off_when_locked: self.off_when_locked,
                 off_when_remote: self.off_when_remote,
+                pause_media_on_call: self.pause_media_on_call,
             };
             settings::save(&settings, &*self.log);
         }
@@ -376,6 +388,7 @@ impl App {
             model: self.model,
             off_when_locked: self.off_when_locked,
             off_when_remote: self.off_when_remote,
+            pause_media_on_call: self.pause_media_on_call,
             away: self.away,
         }
     }
@@ -440,6 +453,7 @@ struct View {
     model: Option<Model>,
     off_when_locked: bool,
     off_when_remote: bool,
+    pause_media_on_call: bool,
     away: Option<Away>,
 }
 
@@ -472,6 +486,10 @@ fn build_menu(notifier: &Notifier, plugins: &[Plugin], updater: &Updater, view: 
     }
     menu.add(&color_menu);
 
+    // Nur solange ein Modul läuft, das die Wiedergabe auch anhalten kann („Medien").
+    if plugins.iter().any(Plugin::can_pause_media) {
+        items.check(&menu, "Medien bei Anruf pausieren", view.pause_media_on_call, Action::TogglePauseMedia);
+    }
     items.check(&menu, "Ton bei Anruf", cfg.ring_sound, Action::ToggleRingSound);
     menu.add(&build_ringtone_menu(&mut items, &cfg, view.model.unwrap_or(Model::Kuando)));
     menu.separator();

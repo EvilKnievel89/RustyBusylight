@@ -35,6 +35,7 @@ Melden mehrere Quellen gleichzeitig etwas, gewinnt der Zustand, der hier weiter 
 - die Farbe je Zustand, das Blinken und für eingehende Anrufe ein Blau/Rot-Wechsel („Polizei“)
 - Klingelton und Lautstärke
 - Licht und Ton aus, solange der PC gesperrt ist oder über Remotedesktop bedient wird
+- Medienwiedergabe bei einem Anruf pausieren (nur bei aktivem Modul „Medien“)
 - ein Zustand von Hand
 - welche Module laufen
 
@@ -55,6 +56,12 @@ Das Modul „Mikrofon“ zählt nur Browser: Chrome, Edge, Firefox, Brave, Opera
 Chromium, LibreWolf, Waterfox und Zen. Andere Programme, die das Mikrofon benutzen, ändern das Licht
 nicht. Was im Browser aufnimmt, unterscheidet es nicht; auch ein Diktat auf einer Webseite gilt als
 Gespräch. Das Modul nimmt selbst nichts auf. Welcher Browser das Mikrofon benutzt, steht im Log.
+
+Läuft das Modul „Medien“, gibt es im Menü den Schalter „Medien bei Anruf pausieren“ (anfangs aus).
+Er pausiert laufende Wiedergabe, sobald es klingelt oder ein Gespräch beginnt, egal welches Modul das
+meldet oder ob der Zustand von Hand gewählt ist. Danach läuft genau das weiter, was er pausiert hat.
+Was während des Gesprächs gestartet wird, bleibt unberührt. Programme, die sich nicht über die
+Windows-Mediensteuerung bedienen lassen, kann er nicht anhalten.
 
 Die Module für Teams und MiCollab lesen nur. Ändert der Hersteller sein Logformat, kann die
 Erkennung ausfallen. Liegen die Logs an einem anderen Ort, hilft die Umgebungsvariable
@@ -126,7 +133,7 @@ $out.Dispose()
 
 ## Eigene Module
 
-Ein Modul exportiert vier C-Funktionen und kann deshalb in jeder Sprache geschrieben sein, die eine
+Ein Modul exportiert vier C-Funktionen (eine fünfte ist freiwillig) und kann deshalb in jeder Sprache geschrieben sein, die eine
 DLL erzeugt. Die Schnittstelle beschreibt
 [`plugin-api/rustybusylight_plugin.h`](plugin-api/rustybusylight_plugin.h). Für Rust nimmt die
 Crate [`plugin-api`](plugin-api/src/lib.rs) die FFI-Arbeit ab; ein Beispiel steht dort am Anfang.

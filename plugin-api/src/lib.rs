@@ -16,6 +16,10 @@
 //!
 //! Start und Stop können mehrfach im Wechsel aufgerufen werden (Ein-/Ausschalten im Menü).
 //!
+//! Freiwillig ist ein fünfter Export: `void rustybusylight_plugin_pause_media(uint32_t pause)`. Ein
+//! Modul, das ihn hat, kann die Medienwiedergabe anhalten; der Host zeigt dann im Menü den Schalter
+//! „Medien bei Anruf pausieren" (in Rust: [`PausesMedia`]).
+//!
 //! # Module in Rust
 //!
 //! Für Rust nimmt [`Plugin`] zusammen mit [`export_plugin!`] die ganze FFI-Arbeit ab:
@@ -144,9 +148,28 @@ pub trait Plugin: Send + Sized + 'static {
     fn stop(self);
 }
 
-/// Erzeugt die vier DLL-Exporte für einen [`Plugin`]-Typ. Genau einmal pro Modul-Crate aufrufen.
+/// Ein Modul, das die Medienwiedergabe anhalten und fortsetzen kann. Der zugehörige Export
+/// entsteht mit `export_plugin!(MeinModul, pause_media)`.
+pub trait PausesMedia: Plugin {
+    /// `true`: Es klingelt oder ein Gespräch läuft – laufende Wiedergabe pausieren. `false`: Der
+    /// Anruf ist vorbei – die selbst pausierte Wiedergabe fortsetzen. Wird nur bei einem Wechsel
+    /// aufgerufen und muss sofort zurückkehren (also nur den eigenen Thread beauftragen). Nach
+    /// einem Start gilt `false`; beim Stoppen setzt das Modul von sich aus alles fort.
+    fn pause_media(&self, pause: bool);
+}
+
+/// Erzeugt die DLL-Exporte für einen [`Plugin`]-Typ. Genau einmal pro Modul-Crate aufrufen.
+/// `export_plugin!(Typ, pause_media)` erzeugt zusätzlich den Export zu [`PausesMedia`].
 #[macro_export]
 macro_rules! export_plugin {
+    ($plugin:ty, pause_media) => {
+        $crate::export_plugin!($plugin);
+
+        #[no_mangle]
+        pub extern "C" fn rustybusylight_plugin_pause_media(pause: u32) {
+            $crate::__pause_media(&__RUSTYBUSYLIGHT_PLUGIN, pause != 0)
+        }
+    };
     ($plugin:ty) => {
         static __RUSTYBUSYLIGHT_PLUGIN: ::std::sync::Mutex<::std::option::Option<$plugin>> =
             ::std::sync::Mutex::new(::std::option::Option::None);
@@ -211,6 +234,15 @@ pub unsafe fn __start<P: Plugin>(slot: &Mutex<Option<P>>, host: *const Host) -> 
         }
     }));
     result.unwrap_or(3)
+}
+
+#[doc(hidden)]
+pub fn __pause_media<P: PausesMedia>(slot: &Mutex<Option<P>>, pause: bool) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if let Some(plugin) = &*slot.lock().unwrap_or_else(|e| e.into_inner()) {
+            plugin.pause_media(pause);
+        }
+    }));
 }
 
 #[doc(hidden)]
