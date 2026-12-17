@@ -83,9 +83,10 @@ Soll das Programm mit Windows starten, genügt eine Verknüpfung zu `rustybusyli
 Autostart-Ordner (`Win+R`, dann `shell:startup`).
 
 „Nach Updates suchen“ im Menü fragt bei GitHub nach einer neueren Version, ersetzt auf Wunsch
-Programm und Module und startet neu; läuft gerade ein Anruf, erst danach. Von selbst sucht das
-Programm nicht. Der Ordner muss dafür beschreibbar sein, liegt also besser nicht unter
-`C:\Programme`.
+Programm und Module und startet neu; läuft gerade ein Anruf, erst danach. Aktualisiert werden nur
+Module, die schon im Ordner `plugins` liegen: Gelöschte kommen nicht zurück, neu hinzugekommene holst
+du dir bei Bedarf aus dem Archiv. Von selbst sucht das Programm nicht. Der Ordner muss dafür
+beschreibbar sein, liegt also besser nicht unter `C:\Programme`.
 
 Einstellungen (`settings.json`) und Log (`rustybusylight.log`) liegen unter
 `%APPDATA%\RustyBusylight`.

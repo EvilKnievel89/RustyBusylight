@@ -290,16 +290,15 @@ fn download(release: &Release) -> Result<Vec<u8>, String> {
     Ok(archive)
 }
 
-/// Ersetzt `program`, das Kommandozeilenprogramm (falls es daneben liegt) und die Module durch die
-/// Dateien aus dem Archiv. Entweder werden alle ausgetauscht oder keine: Programm und Module müssen
-/// zueinander passen.
+/// Ersetzt `program` sowie das Kommandozeilenprogramm und die Module, soweit sie vorhanden sind, durch
+/// die Dateien aus dem Archiv. Entweder werden alle ausgetauscht oder keine: Programm und Module
+/// müssen zueinander passen.
 fn replace(program: &Path, archive: &[u8]) -> Result<(), String> {
     let files = unpack(program, archive)?;
 
     // Erst alles danebenschreiben …
     let written = files.iter().try_for_each(|(place, data)| {
-        std::fs::create_dir_all(place.parent().unwrap_or(place))
-            .and_then(|()| std::fs::write(beside(place, "new"), data))
+        std::fs::write(beside(place, "new"), data)
             .map_err(|e| format!("{} kann nicht geschrieben werden: {e}", place.display()))
     });
 
@@ -324,10 +323,11 @@ fn replace(program: &Path, archive: &[u8]) -> Result<(), String> {
 }
 
 /// Sucht die Programmdateien im Archiv (in welchem Ordner auch immer) und ordnet ihnen ihren Platz zu.
+/// Was der Nutzer nicht (mehr) hat, kommt durch ein Update nicht dazu: Wer ein Modul gelöscht hat,
+/// will es nicht zurück.
 fn unpack(program: &Path, archive: &[u8]) -> Result<Vec<(PathBuf, Vec<u8>)>, String> {
     let broken = |e: &dyn std::fmt::Display| format!("Das Archiv ist nicht lesbar: {e}");
     let folder = program.parent().ok_or("Programmordner unbekannt.")?;
-    let console = folder.join(CONSOLE_PROGRAM);
 
     let mut zip = zip::ZipArchive::new(Cursor::new(archive)).map_err(|e| broken(&e))?;
     let mut files = Vec::new();
@@ -339,13 +339,16 @@ fn unpack(program: &Path, archive: &[u8]) -> Result<Vec<(PathBuf, Vec<u8>)>, Str
             && path.parent().and_then(Path::file_name).is_some_and(|dir| dir == PLUGIN_FOLDER);
         let place = if name == TRAY_PROGRAM {
             program.to_path_buf() // der Nutzer kann es umbenannt haben
-        } else if name == CONSOLE_PROGRAM && console.is_file() {
-            console.clone()
+        } else if name == CONSOLE_PROGRAM {
+            folder.join(CONSOLE_PROGRAM)
         } else if is_plugin {
             folder.join(PLUGIN_FOLDER).join(name)
         } else {
             continue;
         };
+        if place != program && !place.is_file() {
+            continue;
+        }
         let mut data = Vec::new();
         file.take(MAX_SIZE + 1).read_to_end(&mut data).map_err(|e| broken(&e))?;
         if data.len() as u64 > MAX_SIZE {
@@ -472,7 +475,7 @@ mod tests {
     }
 
     #[test]
-    fn programme_und_module_werden_ersetzt() {
+    fn nur_vorhandenes_wird_ersetzt() {
         let dir = folder("update");
         let read = |name: &str| fs::read_to_string(dir.join(name)).ok();
         let program = dir.join("Licht.exe"); // umbenannt; das Kommandozeilenprogramm fehlt
@@ -489,14 +492,29 @@ mod tests {
 
         replace(&program, &new).unwrap();
 
-        for name in ["Licht.exe", "plugins/a.dll", "plugins/b.dll"] {
+        for name in ["Licht.exe", "plugins/a.dll"] {
             assert_eq!(read(name).as_deref(), Some("neu"), "{name}");
             assert_eq!(read(&format!("{name}.new")), None, "{name}");
         }
         assert_eq!(read("Licht.exe.old").as_deref(), Some("alt"));
         assert_eq!(read("plugins/fremd.dll").as_deref(), Some("fremd"));
-        assert_eq!(read("rustybusylight.exe"), None);
-        assert_eq!(read("README.md"), None);
+        for name in ["plugins/b.dll", "plugins/b.dll.new", "rustybusylight.exe", "README.md"] {
+            assert_eq!(read(name), None, "{name}");
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn ohne_modulordner_wird_nur_das_programm_ersetzt() {
+        let dir = folder("update-ohne-module");
+        fs::remove_dir(dir.join(PLUGIN_FOLDER)).unwrap();
+        let program = dir.join(TRAY_PROGRAM);
+        fs::write(&program, "alt").unwrap();
+
+        replace(&program, &archive(&[(TRAY_PROGRAM, "neu"), ("plugins/a.dll", "neu")])).unwrap();
+
+        assert_eq!(fs::read_to_string(&program).unwrap(), "neu");
+        assert!(!dir.join(PLUGIN_FOLDER).exists());
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -505,6 +523,7 @@ mod tests {
         let dir = folder("update-fehler");
         let program = dir.join(TRAY_PROGRAM);
         fs::write(&program, "alt").unwrap();
+        fs::write(dir.join("plugins/a.dll"), "alt").unwrap();
         // Ein nicht leerer Ordner auf dem Platz der `.old`-Datei: Das Modul lässt sich nicht wegräumen.
         fs::write(dir.join("plugins/b.dll"), "alt").unwrap();
         fs::create_dir_all(dir.join("plugins/b.dll.old/x")).unwrap();
@@ -515,8 +534,10 @@ mod tests {
         assert!(replace(&program, b"kein Archiv").is_err());
 
         assert_eq!(fs::read_to_string(&program).unwrap(), "alt");
-        assert_eq!(fs::read_to_string(dir.join("plugins/b.dll")).unwrap(), "alt");
-        assert!(!dir.join("plugins/a.dll").exists() && !dir.join("plugins/b.dll.new").exists());
+        for name in ["plugins/a.dll", "plugins/b.dll"] {
+            assert_eq!(fs::read_to_string(dir.join(name)).unwrap(), "alt", "{name}");
+            assert!(!dir.join(format!("{name}.new")).exists(), "{name}");
+        }
         fs::remove_dir_all(&dir).unwrap();
     }
 
