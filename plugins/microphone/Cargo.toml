@@ -1,6 +1,6 @@
 [package]
 name = "rustybusylight-microphone"
-version = "0.1.5"
+version = "0.1.6"
 edition = "2021"
 license = "MIT"
 description = "RustyBusylight-Modul: meldet ein Gespräch, solange ein Browser das Mikrofon benutzt"
