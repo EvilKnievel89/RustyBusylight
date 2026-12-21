@@ -38,6 +38,24 @@ jobs:
       - name: Build
         run: ./build.ps1
 
+      # NSIS gehört nicht zu jedem Windows-Image von GitHub.
+      - name: Install NSIS
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'NSIS could not be installed' }
+          }
+
+      # Muss vor "Pack" laufen: installer.nsi nimmt die Programme aus dist.
+      - name: Build the installer
+        run: |
+          $script = Get-Content installer.nsi -Raw
+          foreach ($module in Get-ChildItem dist/plugins/*.dll) {
+            if (-not $script.Contains($module.Name)) { throw "$($module.Name) is missing in installer.nsi" }
+          }
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" installer.nsi
+          if ($LASTEXITCODE -ne 0) { throw 'makensis failed' }
+
       # Der Updater erwartet genau diese Endung und die Module im Ordner "plugins".
       - name: Pack
         run: |
@@ -52,4 +70,5 @@ jobs:
         run: |
           $options = @('--title', "RustyBusylight $env:GITHUB_REF_NAME", '--generate-notes', '--verify-tag')
           if ($env:GITHUB_REF_NAME -like '*-*') { $options += '--prerelease' }
-          gh release create $env:GITHUB_REF_NAME "RustyBusylight-$env:GITHUB_REF_NAME-windows-x64.zip" @options
+          $name = "RustyBusylight-$env:GITHUB_REF_NAME-windows-x64"
+          gh release create $env:GITHUB_REF_NAME "$name-setup.exe" "$name.zip" @options

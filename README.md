@@ -69,8 +69,15 @@ Erkennung ausfallen. Liegen die Logs an einem anderen Ort, hilft die Umgebungsva
 
 ## Installieren
 
-Das Archiv `RustyBusylight-<Version>-windows-x64.zip` aus dem neuesten
-[Release](https://github.com/EvilKnievel89/RustyBusylight/releases) in einen eigenen Ordner
+Am einfachsten geht es mit `RustyBusylight-<Version>-windows-x64-setup.exe` aus dem neuesten
+[Release](https://github.com/EvilKnievel89/RustyBusylight/releases). Der Installer braucht keine
+Adminrechte und installiert nur für den angemeldeten Benutzer, vorgeschlagen wird
+`%LOCALAPPDATA%\Programs\RustyBusylight`. Module und der Start mit Windows sind wählbar. Er ist nicht
+signiert, deshalb kann Windows beim Start warnen. Nochmals ausgeführt, ändert er die Auswahl oder
+aktualisiert das Programm; ein laufendes beendet er vorher. Entfernt wird es unter „Installierte Apps“,
+Einstellungen und Log bleiben dabei erhalten.
+
+Ohne Installer: das Archiv `RustyBusylight-<Version>-windows-x64.zip` in einen eigenen Ordner
 entpacken und `rustybusylight-tray.exe` starten. Es enthält:
 
 | Datei | Zweck |
@@ -79,14 +86,15 @@ entpacken und `rustybusylight-tray.exe` starten. Es enthält:
 | `rustybusylight.exe` | Kommandozeilenprogramm zum Testen des Geräts |
 | `plugins\*.dll` | die Module |
 
-Soll das Programm mit Windows starten, genügt eine Verknüpfung zu `rustybusylight-tray.exe` im
+Soll das entpackte Programm mit Windows starten, genügt eine Verknüpfung zu `rustybusylight-tray.exe` im
 Autostart-Ordner (`Win+R`, dann `shell:startup`).
 
 „Nach Updates suchen“ im Menü fragt bei GitHub nach einer neueren Version, ersetzt auf Wunsch
 Programm und Module und startet neu; läuft gerade ein Anruf, erst danach. Aktualisiert werden nur
 Module, die schon im Ordner `plugins` liegen: Gelöschte kommen nicht zurück, neu hinzugekommene holst
-du dir bei Bedarf aus dem Archiv. Von selbst sucht das Programm nicht. Der Ordner muss dafür
-beschreibbar sein, liegt also besser nicht unter `C:\Programme`.
+du dir bei Bedarf aus dem Archiv oder über den Installer. Von selbst sucht das Programm nicht. Der
+Ordner muss dafür beschreibbar sein, liegt also besser nicht unter `C:\Programme`. „Installierte Apps“
+zeigt danach weiter die Version, die der Installer eingerichtet hat.
 
 Einstellungen (`settings.json`) und Log (`rustybusylight.log`) liegen unter
 `%APPDATA%\RustyBusylight`.
@@ -149,6 +157,7 @@ Nötig ist eine aktuelle Rust-Toolchain für Windows (MSVC).
 ```powershell
 .\build.ps1               # baut alles nach dist
 cargo test --workspace    # braucht kein Gerät
+makensis installer.nsi    # Installer aus dist, braucht NSIS 3
 ```
 
 Selbst gebaute Programme suchen nicht nach Updates.
